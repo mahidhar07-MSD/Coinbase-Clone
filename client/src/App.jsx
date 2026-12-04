@@ -38,7 +38,7 @@ const chartData = [
   { day: 'Sun', value: 4650 },
 ]
 
-const API_URL = 'http://localhost:5000/api'
+const API_URL = 'https://coinbase-clone-backend-sog0.onrender.com/api';
 
 // ========================================
 // MAIN APP
