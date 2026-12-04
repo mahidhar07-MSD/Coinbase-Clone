@@ -19,7 +19,9 @@ import './App.css'
 // API CONFIGURATION
 // ========================================
 
-const API_URL = 'https://coinbase-clone-backend-sog0.onrender.com/api'
+const API_URL = import.meta.env.DEV
+    ? 'http://localhost:5000/api'
+    : 'https://coinbase-clone-backend-sog0.onrender.com/api';
 
 // ========================================
 // CRYPTOCURRENCY DISPLAY INFORMATION
@@ -67,16 +69,10 @@ async function apiRequest(url, options = {}) {
 
 function App() {
 
-  // ========================================
   // AUTHENTICATION STATE
-  // ========================================
-
   const [session, setSession] = useState(undefined)
 
-  // ========================================
   // DASHBOARD STATE
-  // ========================================
-
   const [activeTab, setActiveTab] = useState('Overview')
   const [showBalance, setShowBalance] = useState(true)
 
@@ -290,7 +286,10 @@ function App() {
       setTrading(true)
       setMessage('')
 
-      const result = await apiRequest(`${API_URL}/trade`, {
+      // Send USD amount to backend.
+      // Backend calculates crypto quantity and calls Supabase.
+
+      await apiRequest(`${API_URL}/trade`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
