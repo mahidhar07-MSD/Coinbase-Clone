@@ -13,8 +13,13 @@ import {
 
 import Auth from './Auth'
 import { supabase } from './supabase'
-
 import './App.css'
+
+// ========================================
+// API CONFIGURATION
+// ========================================
+
+const API_URL = 'https://coinbase-clone-backend-sog0.onrender.com/api'
 
 // ========================================
 // CRYPTOCURRENCY DISPLAY INFORMATION
@@ -35,10 +40,26 @@ const chartData = [
   { day: 'Thu', value: 3900 },
   { day: 'Fri', value: 3700 },
   { day: 'Sat', value: 4300 },
-  { day: 'Sun', value: 4650 },
+  { day: 'Sun', value: 4650 }
 ]
 
-const API_URL = 'https://coinbase-clone-backend-sog0.onrender.com/api';
+// ========================================
+// API RESPONSE HELPER
+// ========================================
+
+async function apiRequest(url, options = {}) {
+  const response = await fetch(url, options)
+
+  const result = await response.json()
+
+  if (!response.ok || result.status !== 'success') {
+    throw new Error(
+      result.message || `API request failed (${response.status})`
+    )
+  }
+
+  return result.data
+}
 
 // ========================================
 // MAIN APP
@@ -79,11 +100,9 @@ function App() {
   // ========================================
 
   useEffect(() => {
-
     let mounted = true
 
     async function checkSession() {
-
       const { data, error } = await supabase.auth.getSession()
 
       if (!mounted) return
@@ -109,7 +128,6 @@ function App() {
       mounted = false
       subscription.unsubscribe()
     }
-
   }, [])
 
   // ========================================
@@ -117,31 +135,19 @@ function App() {
   // ========================================
 
   async function fetchCryptocurrencies() {
-
     try {
-
       setLoading(true)
       setApiError('')
 
-      const response = await fetch(
+      const data = await apiRequest(
         `${API_URL}/cryptocurrencies`
       )
 
-      if (!response.ok) {
-        throw new Error('Unable to connect to cryptocurrency API.')
+      if (!Array.isArray(data)) {
+        throw new Error('Cryptocurrency data is not an array.')
       }
 
-      const result = await response.json()
-
-      if (
-        result.status !== 'success' ||
-        !Array.isArray(result.cryptocurrencies)
-      ) {
-        throw new Error(result.message || 'Invalid API response.')
-      }
-
-      const formattedCoins = result.cryptocurrencies.map(coin => {
-
+      const formattedCoins = data.map(coin => {
         const changeValue = Number(coin.change_24h)
 
         const style = coinStyles[coin.symbol] || {
@@ -157,20 +163,16 @@ function App() {
           color: style.color,
           icon: style.icon
         }
-
       })
 
       setCoins(formattedCoins)
 
     } catch (error) {
-
       console.error('Cryptocurrency API error:', error)
       setApiError(error.message)
 
     } finally {
-
       setLoading(false)
-
     }
   }
 
@@ -179,48 +181,37 @@ function App() {
   // ========================================
 
   async function loadPortfolio() {
-
     try {
-
       setPortfolioLoading(true)
 
       const [
-        walletResponse,
-        holdingsResponse,
-        transactionsResponse
+        walletData,
+        holdingsData,
+        transactionsData
       ] = await Promise.all([
-
-        fetch(`${API_URL}/wallet`),
-        fetch(`${API_URL}/holdings`),
-        fetch(`${API_URL}/transactions`)
-
+        apiRequest(`${API_URL}/wallet`),
+        apiRequest(`${API_URL}/holdings`),
+        apiRequest(`${API_URL}/transactions`)
       ])
 
-      if (
-        !walletResponse.ok ||
-        !holdingsResponse.ok ||
-        !transactionsResponse.ok
-      ) {
-        throw new Error('Unable to load portfolio data.')
+      if (!Array.isArray(holdingsData)) {
+        throw new Error('Invalid holdings response.')
       }
 
-      const walletData = await walletResponse.json()
-      const holdingsData = await holdingsResponse.json()
-      const transactionsData = await transactionsResponse.json()
+      if (!Array.isArray(transactionsData)) {
+        throw new Error('Invalid transactions response.')
+      }
 
-      setWallet(walletData.wallet)
-      setHoldings(holdingsData.holdings || [])
-      setTransactions(transactionsData.transactions || [])
+      setWallet(walletData)
+      setHoldings(holdingsData)
+      setTransactions(transactionsData)
 
     } catch (error) {
-
       console.error('Portfolio loading error:', error)
       setMessage(error.message)
 
     } finally {
-
       setPortfolioLoading(false)
-
     }
   }
 
@@ -229,12 +220,10 @@ function App() {
   // ========================================
 
   useEffect(() => {
-
     if (!session) return
 
     fetchCryptocurrencies()
     loadPortfolio()
-
   }, [session])
 
   // ========================================
@@ -242,7 +231,6 @@ function App() {
   // ========================================
 
   async function handleLogout() {
-
     const { error } = await supabase.auth.signOut()
 
     if (error) {
@@ -254,7 +242,6 @@ function App() {
     setTrade(null)
     setAmount('')
     setMessage('')
-
   }
 
   // ========================================
@@ -265,7 +252,7 @@ function App() {
     { name: 'Overview', icon: Home },
     { name: 'Markets', icon: ChartNoAxesCombined },
     { name: 'My Assets', icon: Wallet },
-    { name: 'Transactions', icon: ArrowLeftRight },
+    { name: 'Transactions', icon: ArrowLeftRight }
   ]
 
   // ========================================
@@ -273,13 +260,11 @@ function App() {
   // ========================================
 
   function openTrade(coin, type) {
-
     if (!coin) return
 
     setTrade({ coin, type })
     setAmount('')
     setMessage('')
-
   }
 
   // ========================================
@@ -287,10 +272,9 @@ function App() {
   // ========================================
 
   async function completeTrade() {
-
     const usdAmount = Number(amount)
 
-    if (!usdAmount || usdAmount <= 0) {
+    if (!Number.isFinite(usdAmount) || usdAmount <= 0) {
       setMessage('Please enter a valid amount.')
       return
     }
@@ -303,56 +287,36 @@ function App() {
     const quantity = usdAmount / trade.coin.price
 
     try {
-
       setTrading(true)
       setMessage('')
 
-      const response = await fetch(`${API_URL}/trade`, {
-
+      const result = await apiRequest(`${API_URL}/trade`, {
         method: 'POST',
-
         headers: {
           'Content-Type': 'application/json'
         },
-
         body: JSON.stringify({
           symbol: trade.coin.symbol,
           type: trade.type.toLowerCase(),
-          quantity: quantity
+          amount: usdAmount
         })
-
       })
-
-      const result = await response.json()
-
-      if (!response.ok || result.status !== 'success') {
-        throw new Error(
-          result.message || 'Unable to complete trade.'
-        )
-      }
 
       await loadPortfolio()
 
-      const completedTotal = Number(
-        result.trade?.total ?? usdAmount
-      )
-
       setMessage(
-        `${trade.type} successful! ${quantity.toFixed(8)} ${trade.coin.symbol} for $${completedTotal.toFixed(2)}.`
+        `${trade.type} successful! ${quantity.toFixed(8)} ${trade.coin.symbol} for $${usdAmount.toFixed(2)}.`
       )
 
       setTrade(null)
       setAmount('')
 
     } catch (error) {
-
       console.error('Trade error:', error)
       setMessage(error.message)
 
     } finally {
-
       setTrading(false)
-
     }
   }
 
@@ -361,12 +325,10 @@ function App() {
   // ========================================
 
   function formatMoney(value) {
-
     return Number(value || 0).toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2
     })
-
   }
 
   // ========================================
@@ -374,14 +336,12 @@ function App() {
   // ========================================
 
   const holdingsValue = holdings.reduce((total, item) => {
-
     const coin = coins.find(c => c.symbol === item.symbol)
 
     const currentPrice = coin?.price || 0
     const quantity = Number(item.quantity || 0)
 
     return total + (currentPrice * quantity)
-
   }, 0)
 
   // ========================================
@@ -389,13 +349,11 @@ function App() {
   // ========================================
 
   if (session === undefined) {
-
     return (
       <div className="panel">
         Checking login...
       </div>
     )
-
   }
 
   if (!session) {
@@ -407,7 +365,6 @@ function App() {
   // ========================================
 
   return (
-
     <div className="app-shell">
 
       {/* SIDEBAR */}
@@ -415,34 +372,26 @@ function App() {
       <aside className="sidebar">
 
         <div className="brand">
-
           <div className="brand-icon">C</div>
-
           <span>coinbase</span>
-
         </div>
 
         <div className="profile">
-
           <div className="avatar">U</div>
 
           <div>
             <strong>{session.user.email}</strong>
             <small>Logged-in account</small>
           </div>
-
         </div>
 
         <p className="nav-heading">MENU</p>
 
         <nav>
-
           {navItems.map(item => {
-
             const Icon = item.icon
 
             return (
-
               <button
                 key={item.name}
                 className={`nav-item ${
@@ -453,17 +402,11 @@ function App() {
                   setMessage('')
                 }}
               >
-
                 <Icon size={19} />
-
                 {item.name}
-
               </button>
-
             )
-
           })}
-
         </nav>
 
         <div className="sidebar-bottom">
@@ -473,10 +416,7 @@ function App() {
             Settings
           </button>
 
-          <button
-            className="nav-item"
-            onClick={handleLogout}
-          >
+          <button className="nav-item" onClick={handleLogout}>
             <ArrowLeftRight size={19} />
             Logout
           </button>
@@ -486,7 +426,6 @@ function App() {
           </div>
 
         </div>
-
       </aside>
 
       {/* MAIN CONTENT */}
@@ -517,15 +456,11 @@ function App() {
 
             <div className="top-avatar">U</div>
 
-            <button
-              className="text-button"
-              onClick={handleLogout}
-            >
+            <button className="text-button" onClick={handleLogout}>
               Logout
             </button>
 
           </div>
-
         </header>
 
         {/* PAGE CONTENT */}
@@ -537,7 +472,6 @@ function App() {
           <div className="welcome-row">
 
             <div>
-
               <p className="eyebrow">
                 YOUR CRYPTO JOURNEY STARTS HERE
               </p>
@@ -549,7 +483,6 @@ function App() {
               <p className="subtitle">
                 Welcome back! Here's your portfolio summary.
               </p>
-
             </div>
 
             <button
@@ -566,29 +499,23 @@ function App() {
           {/* SUCCESS / ERROR MESSAGE */}
 
           {message && (
-
             <div className="success-message">
               {message}
             </div>
-
           )}
 
           {/* LOADING */}
 
           {(loading || portfolioLoading) && (
-
             <div className="panel">
               Loading your cryptocurrency and portfolio data...
             </div>
-
           )}
 
           {/* API ERROR */}
 
           {apiError && (
-
             <div className="panel red-text">
-
               {apiError}
 
               <button
@@ -597,39 +524,29 @@ function App() {
               >
                 Retry
               </button>
-
             </div>
-
           )}
 
           {/* EMPTY CRYPTOCURRENCY DATABASE */}
 
           {!loading && !apiError && coins.length === 0 && (
-
             <div className="panel">
               No cryptocurrency records found in the database.
             </div>
-
           )}
 
-          {/* ================================== */}
           {/* OVERVIEW */}
-          {/* ================================== */}
 
           {!loading && !apiError && activeTab === 'Overview' && (
-
             <>
 
               {/* SUMMARY CARDS */}
 
               <div className="summary-grid">
 
-                {/* WALLET BALANCE */}
-
                 <div className="balance-card">
 
                   <div className="card-top">
-
                     <span>Available wallet balance</span>
 
                     <button
@@ -641,7 +558,6 @@ function App() {
                         : <EyeOff size={18} />
                       }
                     </button>
-
                   </div>
 
                   <h2>
@@ -656,7 +572,6 @@ function App() {
                   </div>
 
                   <div className="balance-actions">
-
                     <button
                       onClick={() => openTrade(coins[0], 'Buy')}
                       disabled={coins.length === 0}
@@ -670,15 +585,11 @@ function App() {
                     >
                       Sell
                     </button>
-
                   </div>
 
                 </div>
 
-                {/* HOLDINGS VALUE */}
-
                 <div className="stat-card">
-
                   <span>Current asset value</span>
 
                   <h2 className="green-text">
@@ -688,13 +599,9 @@ function App() {
                   <p className="muted">
                     Based on current market prices
                   </p>
-
                 </div>
 
-                {/* ASSETS OWNED */}
-
                 <div className="stat-card">
-
                   <span>Assets owned</span>
 
                   <h2>{holdings.length}</h2>
@@ -702,7 +609,6 @@ function App() {
                   <p className="muted">
                     Different cryptocurrencies
                   </p>
-
                 </div>
 
               </div>
@@ -711,20 +617,16 @@ function App() {
 
               <div className="content-grid">
 
-                {/* PORTFOLIO CHART */}
-
                 <section className="panel portfolio-panel">
 
                   <div className="panel-heading">
 
                     <div>
-
                       <h3>Portfolio performance</h3>
 
                       <p className="muted">
                         Illustrative weekly chart
                       </p>
-
                     </div>
 
                     <select
@@ -751,11 +653,9 @@ function App() {
                   <div className="chart-wrap">
 
                     <ResponsiveContainer width="100%" height="100%">
-
                       <AreaChart data={chartData}>
 
                         <defs>
-
                           <linearGradient
                             id="chartFill"
                             x1="0"
@@ -763,7 +663,6 @@ function App() {
                             x2="0"
                             y2="1"
                           >
-
                             <stop
                               offset="0%"
                               stopColor="#1652f0"
@@ -775,9 +674,7 @@ function App() {
                               stopColor="#1652f0"
                               stopOpacity={0}
                             />
-
                           </linearGradient>
-
                         </defs>
 
                         <XAxis
@@ -802,14 +699,11 @@ function App() {
                         />
 
                       </AreaChart>
-
                     </ResponsiveContainer>
 
                   </div>
 
                 </section>
-
-                {/* QUICK ACTIONS */}
 
                 <section className="panel quick-panel">
 
@@ -824,7 +718,6 @@ function App() {
                     onClick={() => openTrade(coins[0], 'Buy')}
                     disabled={coins.length === 0}
                   >
-
                     <span className="quick-icon buy-icon">
                       <Plus />
                     </span>
@@ -835,7 +728,6 @@ function App() {
                     </span>
 
                     <ArrowUpRight className="action-arrow" />
-
                   </button>
 
                   <button
@@ -843,7 +735,6 @@ function App() {
                     onClick={() => openTrade(coins[0], 'Sell')}
                     disabled={coins.length === 0}
                   >
-
                     <span className="quick-icon sell-icon">
                       <ArrowDownRight />
                     </span>
@@ -854,14 +745,12 @@ function App() {
                     </span>
 
                     <ArrowUpRight className="action-arrow" />
-
                   </button>
 
                   <button
                     className="quick-action"
                     onClick={() => setActiveTab('My Assets')}
                   >
-
                     <span className="quick-icon wallet-icon">
                       <Wallet />
                     </span>
@@ -872,7 +761,6 @@ function App() {
                     </span>
 
                     <ArrowUpRight className="action-arrow" />
-
                   </button>
 
                 </section>
@@ -880,12 +768,9 @@ function App() {
               </div>
 
             </>
-
           )}
 
-          {/* ================================== */}
           {/* CRYPTO MARKET */}
-          {/* ================================== */}
 
           {!loading &&
             !apiError &&
@@ -896,13 +781,11 @@ function App() {
                 <div className="panel-heading">
 
                   <div>
-
                     <h3>Crypto market</h3>
 
                     <p className="muted">
                       Explore popular cryptocurrencies
                     </p>
-
                   </div>
 
                   <button
@@ -919,24 +802,20 @@ function App() {
                   <table>
 
                     <thead>
-
                       <tr>
                         <th>Asset</th>
                         <th>Price</th>
                         <th>24h change</th>
                         <th className="trade-heading">Action</th>
                       </tr>
-
                     </thead>
 
                     <tbody>
 
                       {coins.map(coin => (
-
                         <tr key={coin.symbol}>
 
                           <td>
-
                             <div className="coin-cell">
 
                               <span
@@ -952,7 +831,6 @@ function App() {
                               </span>
 
                             </div>
-
                           </td>
 
                           <td>
@@ -964,18 +842,15 @@ function App() {
                           <td className={
                             coin.positive ? 'green-text' : 'red-text'
                           }>
-
                             {coin.positive
                               ? <ArrowUpRight size={15} />
                               : <ArrowDownRight size={15} />
                             }
 
                             {coin.change}
-
                           </td>
 
                           <td className="trade-buttons">
-
                             <button
                               onClick={() => openTrade(coin, 'Buy')}
                             >
@@ -987,11 +862,9 @@ function App() {
                             >
                               Sell
                             </button>
-
                           </td>
 
                         </tr>
-
                       ))}
 
                     </tbody>
@@ -1006,12 +879,9 @@ function App() {
                 </p>
 
               </section>
-
             )}
 
-          {/* ================================== */}
           {/* MY ASSETS */}
-          {/* ================================== */}
 
           {!loading && !apiError && activeTab === 'My Assets' && (
 
@@ -1020,13 +890,11 @@ function App() {
               <div className="panel-heading">
 
                 <div>
-
                   <h3>My Assets</h3>
 
                   <p className="muted">
                     Your purchased cryptocurrencies
                   </p>
-
                 </div>
 
                 <strong>
@@ -1052,7 +920,6 @@ function App() {
                   <table>
 
                     <thead>
-
                       <tr>
                         <th>Asset</th>
                         <th>Quantity</th>
@@ -1061,7 +928,6 @@ function App() {
                         <th>Current value</th>
                         <th>Action</th>
                       </tr>
-
                     </thead>
 
                     <tbody>
@@ -1076,7 +942,6 @@ function App() {
                         const quantity = Number(item.quantity)
 
                         return (
-
                           <tr key={item.symbol}>
 
                             <td>
@@ -1084,9 +949,7 @@ function App() {
                               <small>{item.symbol}</small>
                             </td>
 
-                            <td>
-                              {quantity.toFixed(8)}
-                            </td>
+                            <td>{quantity.toFixed(8)}</td>
 
                             <td>
                               ${Number(
@@ -1103,7 +966,6 @@ function App() {
                             </td>
 
                             <td>
-
                               <button
                                 onClick={() => {
                                   if (coin) {
@@ -1114,13 +976,10 @@ function App() {
                               >
                                 Sell
                               </button>
-
                             </td>
 
                           </tr>
-
                         )
-
                       })}
 
                     </tbody>
@@ -1128,16 +987,12 @@ function App() {
                   </table>
 
                 </div>
-
               )}
 
             </section>
-
           )}
 
-          {/* ================================== */}
           {/* TRANSACTION HISTORY */}
-          {/* ================================== */}
 
           {!loading && !apiError && activeTab === 'Transactions' && (
 
@@ -1146,13 +1001,11 @@ function App() {
               <div className="panel-heading">
 
                 <div>
-
                   <h3>Transaction History</h3>
 
                   <p className="muted">
                     Your completed virtual trades
                   </p>
-
                 </div>
 
                 <strong>
@@ -1175,7 +1028,6 @@ function App() {
                   <table>
 
                     <thead>
-
                       <tr>
                         <th>Asset</th>
                         <th>Type</th>
@@ -1184,13 +1036,11 @@ function App() {
                         <th>Total</th>
                         <th>Date</th>
                       </tr>
-
                     </thead>
 
                     <tbody>
 
                       {transactions.map(item => (
-
                         <tr key={item.id}>
 
                           <td>
@@ -1225,7 +1075,6 @@ function App() {
                           </td>
 
                         </tr>
-
                       ))}
 
                     </tbody>
@@ -1233,11 +1082,9 @@ function App() {
                   </table>
 
                 </div>
-
               )}
 
             </section>
-
           )}
 
         </section>
@@ -1250,9 +1097,7 @@ function App() {
 
       </main>
 
-      {/* ================================== */}
       {/* BUY / SELL MODAL */}
-      {/* ================================== */}
 
       {trade && (
 
@@ -1309,21 +1154,17 @@ function App() {
             </p>
 
             {amount && Number(amount) > 0 && (
-
               <p className="muted">
                 Estimated quantity: {
                   (Number(amount) / trade.coin.price).toFixed(8)
                 } {trade.coin.symbol}
               </p>
-
             )}
 
             {message && (
-
               <p className="red-text">
                 {message}
               </p>
-
             )}
 
             <button
@@ -1344,13 +1185,10 @@ function App() {
           </div>
 
         </div>
-
       )}
 
     </div>
-
   )
-
 }
 
 export default App
